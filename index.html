@@ -110,6 +110,7 @@ button.warn{border-color:#8b2020;background:#ffe6e6}
 //  kinds     : 列車種別(先頭が既定)。色は serviceClass() の4種(普通/快速/新快速/特急)以外は白地になります
 //  carsOptions / defaults : 両数の選択肢、既定の種別・両数・列車番号(省略可)
 //  carsLimits(任意): 区間ごとの両数の上限。例) [{from:"近江今津",to:"敦賀",max:4}]。区間内では上限超の両数を選べず、上限超で入ると自動で減らす
+//  kindZones(任意): 区間限定の種別。例) {"快速":{from:"西明石",to:"高槻",outside:"普通"}}。from〜to の間だけ快速で、それ以外は普通(各駅停車)として扱う
 //  kindChanges(任意): 途中で種別が変わる列車。例) {"普通→快速":{at:"高槻",from:"普通",to:"快速",direction:"west"}}
 //               kinds にも同じ名前を入れる。at の駅まで from、at の駅を出てからは to として扱う。direction の方向でしか選べない
 //  carsByKind(任意): 種別ごとの両数の選択肢。例) {"新快速":[4,10,12]}(書いた種別だけ carsOptions より優先)
@@ -313,9 +314,12 @@ const ROUTES={
 //  ・つなぎ目の駅は1つにまとめ、手前側(到着する側)の路線のデータを使う
 //  ・種別は、つなぐ路線すべてにある種別だけ選べる(例：琵琶湖線を含むと「普通」と「新快速」)
 //  ・両数の選択肢は各路線の合計。両数の上限(carsLimits)は、駅が含まれていれば引き継ぐ
+//  ・kindZones(任意)：種別がその種別でいるのは from〜to の区間だけで、それ以外は outside の種別として走る
 const COMPOSITES={
  "thru-kyoto":{name:"東海道・山陽線（姫路〜京都）",dirs:{east:"京都方面",west:"姫路方面"},
-  segments:[{route:"kobe",from:"姫路",to:"大阪"},{route:"kyoto",from:"大阪",to:"京都"}]},
+  segments:[{route:"kobe",from:"姫路",to:"大阪"},{route:"kyoto",from:"大阪",to:"京都"}],
+  // 快速は西明石〜高槻だけが快速で、それ以外の区間は普通(各駅に停車)として走る
+  kindZones:{"快速":{from:"西明石",to:"高槻",outside:"普通"},"快速▲":{from:"西明石",to:"高槻",outside:"普通"}}},
  "thru-biwako":{name:"東海道・山陽線〜琵琶湖線（姫路〜敦賀）",dirs:{east:"敦賀方面",west:"姫路方面"},
   segments:[{route:"kobe",from:"姫路",to:"大阪"},{route:"kyoto",from:"大阪",to:"京都"},{route:"biwako",from:"京都",to:"敦賀"}]},
  "thru-kosei":{name:"東海道・山陽線〜湖西線（姫路〜敦賀）",dirs:{east:"敦賀方面",west:"姫路方面"},
@@ -339,7 +343,7 @@ function composeRoute(def){
  const limits=[];
  for(const p of parts)for(const l of p.r.carsLimits||[])if(names.includes(l.from)&&names.includes(l.to)&&!limits.some(x=>x.from===l.from&&x.to===l.to))limits.push(l);
  const first=parts[0].r.defaults||{};
- return {name:def.name,dirs:def.dirs,kinds,carsOptions:[...cars].sort((a,b)=>a-b),carsLimits:limits,
+ return {name:def.name,dirs:def.dirs,kinds,kindZones:def.kindZones,carsOptions:[...cars].sort((a,b)=>a-b),carsLimits:limits,
   defaults:{kind:kinds.includes(first.kind)?first.kind:kinds[0],cars:first.cars||8,trainNo:""},stations};
 }
 for(const id of Object.keys(COMPOSITES))ROUTES[id]=composeRoute(COMPOSITES[id]);
@@ -359,6 +363,14 @@ function validateRoute(o){
    const c=o.kindChanges[k];
    if(!o.kinds.includes(k))return "kindChanges: 「"+k+"」が kinds にありません";
    if(!c||typeof c.at!=="string"||!o.kinds.includes(c.from)||!o.kinds.includes(c.to)||!["east","west"].includes(c.direction))return "kindChanges["+k+"]: at / from / to / direction(east か west)を確認してください";
+  }
+ }
+ if(o.kindZones!==undefined){
+  if(typeof o.kindZones!=="object"||o.kindZones===null||Array.isArray(o.kindZones))return "kindZones が不正です";
+  for(const k of Object.keys(o.kindZones)){
+   const z=o.kindZones[k];
+   if(!o.kinds.includes(k))return "kindZones: 「"+k+"」が kinds にありません";
+   if(!z||typeof z.from!=="string"||typeof z.to!=="string"||!o.kinds.includes(z.outside))return "kindZones["+k+"]: from / to / outside(kinds にある種別)を確認してください";
   }
  }
  if(!Array.isArray(o.stations)||o.stations.length<2)return "stations は2駅以上必要です";
@@ -432,13 +444,24 @@ function markOf(st,cars,kind){
 }
 // 種別変更つきの列車(kindChanges)：駅ごと/現在の有効な種別を返す。変更がなければ選択中の種別そのまま
 const kindRule=()=>(ROUTES[S.lineKey].kindChanges||{})[S.kind]||null;
-function kindAt(i){ // 駅 i に停車するかを判定するときの種別(変更駅より先は to)
- const r=kindRule();if(!r)return S.kind;
- const ia=R.st.findIndex(t=>t.name===r.at);return ia>=0&&i>ia?r.to:r.from;
+// 区間つきの種別(kindZones)：from〜to の区間だけその種別で、外は outside の種別。いまの走行方向での駅番号の範囲 lo〜hi にしておく
+function zoneOf(){
+ const z=(ROUTES[S.lineKey].kindZones||{})[S.kind];if(!z)return null;
+ const a=R.st.findIndex(t=>t.name===z.from),b=R.st.findIndex(t=>t.name===z.to);
+ return a<0||b<0?null:{lo:Math.min(a,b),hi:Math.max(a,b),outside:z.outside};
 }
-function effKind(){ // 画面に出す種別(変更駅に着いたら to に切り替わる)
- const r=kindRule();if(!r)return S.kind;
- const ia=R.st.findIndex(t=>t.name===r.at);return ia>=0&&S.departIdx>=ia?r.to:r.from;
+function kindAt(i){ // 駅 i に停車するかを判定するときの種別(変更駅より先は to / 区間の外は outside)
+ const r=kindRule();
+ if(r){const ia=R.st.findIndex(t=>t.name===r.at);return ia>=0&&i>ia?r.to:r.from}
+ const z=zoneOf();if(z)return i>=z.lo&&i<=z.hi?S.kind:z.outside;
+ return S.kind;
+}
+function effKind(){ // 画面に出す種別(変更駅に着いたら to に切り替わる / 区間に入ったら切り替わり、区間の終点を出たら戻る)
+ const r=kindRule();
+ if(r){const ia=R.st.findIndex(t=>t.name===r.at);return ia>=0&&S.departIdx>=ia?r.to:r.from}
+ const z=zoneOf();
+ if(z)return S.departIdx>=z.lo&&(S.departIdx<z.hi||(S.departIdx===z.hi&&S.dwell>0))?S.kind:z.outside;
+ return S.kind;
 }
 // from より先で最初に停車する駅。該当なしなら終点を返す
 function nextStopIdx(from){
