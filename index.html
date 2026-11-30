@@ -76,6 +76,7 @@ button.warn{border-color:#8b2020;background:#ffe6e6}
   <div class="formgrid">
    <label class="field">路線<select id="route"><option value="kyoto">JR京都線（テストデータ）</option><option value="ishiyama">京阪 石山坂本線</option></select></label>
    <label class="field">進行方向<select id="direction"><option value="east">京都方面</option><option value="west">大阪方面</option></select></label>
+   <label class="field">デモ開始駅<select id="startstation"><option value="0">始発駅</option></select></label>
    <label class="field">列車種別<select id="kind"><option>普通</option><option>快速</option><option>新快速</option><option>特急</option></select></label>
    <label class="field">編成両数<select id="count"><option>2</option><option>4</option><option>6</option><option selected>8</option><option>12</option></select></label>
    <label class="field">列車番号<input id="number" value="3420M" maxlength="12"></label>
@@ -109,12 +110,13 @@ button.warn{border-color:#8b2020;background:#ffe6e6}
 //  dirs      : 進行方向ラベル。east=stationsの並び順どおり、west=逆向き
 //  kinds     : 列車種別(先頭が既定)。色は serviceClass() の4種(普通/快速/新快速/特急)以外は白地になります
 //  carsOptions / defaults : 両数の選択肢、既定の種別・両数・列車番号(省略可)
-//  carsLimits(任意): 区間ごとの両数の上限。例) [{from:"近江今津",to:"敦賀",max:4}]。区間内では上限超の両数を選べず、上限超で入ると自動で減らす
+//  carsLimits(任意): 区間ごとの両数の上限。例) [{from:"近江今津",to:"敦賀",max:4,except:["特急"]}]。区間内では上限超の両数を選べず、上限超で入ると自動で減らす(except の種別は対象外)
 //  kindZones(任意): 区間限定の種別。例) {"快速":{from:"西明石",to:"高槻",outside:"普通"}}。from〜to の間だけ快速で、それ以外は普通(各駅停車)として扱う
 //  kindChanges(任意): 途中で種別が変わる列車。例) {"普通→快速":{at:"高槻",from:"普通",to:"快速",direction:"west"}}
 //               kinds にも同じ名前を入れる。at の駅まで from、at の駅を出てからは to として扱う。direction の方向でしか選べない
 //  carsByKind(任意): 種別ごとの両数の選択肢。例) {"新快速":[4,10,12]}(書いた種別だけ carsOptions より優先)
 //  stations  : 駅の並び。stop を省略した駅は全種別が停車、書いた駅はその種別のみ停車
+//   via(任意): その駅から次の駅(stationsの並び順)までの途中の点 [[緯度,経度],…]。急カーブなど直線との差が大きい区間に足すと、距離と位置の判定が線路の形に近づく
 //   mark(任意): 固定停目。「停目確認」で「固定停目、○○」と案内する ○○ にあたる文字列(数字も可)。
 //               種別や両数ごとに変えるときは {"新快速":"12","*":"×"} や {"8":"B","4":"A","*":"C"} のように書く
 //               (探す順番は 種別 → 両数 → "*"。当てはまるものがなければ従来どおり「○両停車」と案内)。
@@ -161,7 +163,7 @@ const ROUTES={
   defaults:{kind:"普通",cars:8,trainNo:""},
   stations:[
    {name:"大阪",lat:34.7025,lon:135.49464},
-   {name:"塚本",lat:34.71273,lon:135.46889,stop:["普通"]},
+   {name:"塚本",lat:34.71273,lon:135.46889,stop:["普通"],via:[[34.7123,135.46928],[34.7226,135.46014],[34.72421,135.45881],[34.72539,135.45748],[34.72651,135.45583],[34.72762,135.45343],[34.72828,135.45115],[34.73167,135.4329]]},
    {name:"尼崎",lat:34.73185,lon:135.43178},
    {name:"立花",lat:34.73789,lon:135.3996,stop:["普通"]},
    {name:"甲子園口",lat:34.73906,lon:135.37439,stop:["普通"]},
@@ -206,7 +208,7 @@ const ROUTES={
   dirs:{east:"敦賀方面",west:"京都方面"},
   kinds:["普通","新快速"],
   carsOptions:[2,4,6,8,12],
-  carsLimits:[{from:"米原",to:"敦賀",max:4}],   // 米原〜敦賀(北陸線)は4両(2両)まで
+  carsLimits:[{from:"米原",to:"敦賀",max:4,except:["特急"]}],   // 米原〜敦賀(北陸線)は4両(2両)まで(特急は対象外)
   defaults:{kind:"普通",cars:8,trainNo:""},
   stations:[
    {name:"京都",lat:34.98566,lon:135.75858,mark:{"新快速":"×"}},
@@ -248,7 +250,7 @@ const ROUTES={
   kinds:["普通","快速","新快速"],
   carsOptions:[2,4,6,8,12],
   carsByKind:{"新快速":[4,10,12]},   // 新快速は4・10・12両
-  carsLimits:[{from:"近江今津",to:"敦賀",max:4}],   // 近江今津〜敦賀は4両(2両)まで。5両以上には変更できない
+  carsLimits:[{from:"近江今津",to:"敦賀",max:4,except:["特急"]}],   // 近江今津〜敦賀は4両(2両)まで。5両以上には変更できない(特急は対象外)
   defaults:{kind:"普通",cars:8,trainNo:""},
   stations:[
    {name:"山科",lat:34.9926,lon:135.81658},
@@ -263,14 +265,14 @@ const ROUTES={
    {name:"志賀",lat:35.20225,lon:135.92482,stop:["普通"]},
    {name:"比良",lat:35.21996,lon:135.94407,stop:["普通"]},
    {name:"近江舞子",lat:35.23636,lon:135.95937},
-   {name:"北小松",lat:35.25329,lon:135.97004},
+   {name:"北小松",lat:35.25329,lon:135.97004,via:[[35.2532,135.96995],[35.25584,135.97253],[35.25655,135.97329],[35.25724,135.97418],[35.25813,135.97567],[35.26038,135.98045],[35.26088,135.98135],[35.26435,135.98532],[35.26648,135.98795],[35.26977,135.99338],[35.27042,135.99469],[35.27113,135.99673],[35.27172,135.99897],[35.27234,136.00254],[35.27275,136.00393],[35.27442,136.00769],[35.27515,136.00885],[35.27624,136.01023],[35.27751,136.01146],[35.27868,136.0123],[35.2794,136.01265],[35.28058,136.01308],[35.28316,136.01352],[35.28395,136.01358],[35.28578,136.01342],[35.28791,136.01286],[35.28854,136.0126],[35.29247,136.01033]]},
    {name:"近江高島",lat:35.29281,lon:136.01013},
    {name:"安曇川",lat:35.32795,lon:136.01988},
    {name:"新旭",lat:35.35549,lon:136.03557},
    {name:"近江今津",lat:35.3982,lon:136.0323},
    {name:"近江中庄",lat:35.4406,lon:136.03856},
    {name:"マキノ",lat:35.46103,lon:136.05927},
-   {name:"永原",lat:35.49893,lon:136.12249},
+   {name:"永原",lat:35.49893,lon:136.12249,via:[[35.49907,136.12269],[35.50357,136.1296],[35.505,136.13204],[35.5161,136.14979],[35.51739,136.15156],[35.51818,136.15232],[35.51896,136.1528],[35.51994,136.15324],[35.52149,136.15378],[35.52248,136.15403],[35.5246,136.15438],[35.52954,136.15466],[35.53135,136.15456],[35.53227,136.15432],[35.53597,136.1526],[35.53837,136.15185]]},
    {name:"近江塩津",lat:35.53971,lon:136.15139},
    {name:"新疋田",lat:35.59421,lon:136.10069},
    {name:"敦賀",lat:35.6447,lon:136.0765}
@@ -307,6 +309,279 @@ const ROUTES={
    {name:"松ノ馬場",lat:35.06544,lon:135.87033,mark:"×"},
    {name:"坂本比叡山口",lat:35.07059,lon:135.87129,mark:"2"}
   ]
+ },
+ keishin:{
+  name:"京阪 京津線",
+  dirs:{east:"びわ湖浜大津方面",west:"御陵方面"},
+  kinds:["普通"],
+  carsOptions:[4],
+  defaults:{kind:"普通",cars:4,trainNo:"京津線"},
+  stations:[
+   {name:"御陵",lat:34.99598,lon:135.80188,mark:"×"},
+   {name:"京阪山科",lat:34.99202,lon:135.81696,mark:"×"},
+   {name:"四宮",lat:34.99188,lon:135.82397,mark:"×"},
+   {name:"追分",lat:34.99135,lon:135.8375,mark:"×"},
+   {name:"大谷",lat:34.99431,lon:135.85316,mark:"×",via:[[34.99424,135.8536],[34.99409,135.85459],[34.99429,135.85551],[34.99444,135.85561],[34.99553,135.85818],[34.99696,135.85779],[34.99777,135.8577],[34.99955,135.85834],[35.00019,135.85879],[35.00058,135.85919],[35.00142,135.85877],[35.00171,135.85873],[35.00188,135.85881],[35.00228,135.85925],[35.00305,135.85965],[35.00337,135.85977],[35.00438,135.85979],[35.00486,135.86004]]},
+   {name:"上栄町",lat:35.00518,lon:135.86019,mark:"×"},
+   {name:"びわ湖浜大津",lat:35.0113,lon:135.86401,mark:"×"}
+  ]
+ }
+,
+ tozai:{
+  name:"京都市営地下鉄 東西線",
+  dirs:{east:"太秦天神川方面",west:"六地蔵方面"},
+  kinds:["普通"],
+  carsOptions:[6],
+  defaults:{kind:"普通",cars:6,trainNo:"東西線"},
+  stations:[
+   {name:"六地蔵",lat:34.9337,lon:135.79644,mark:"×"},
+   {name:"石田",lat:34.94055,lon:135.80388,mark:"×"},
+   {name:"醍醐",lat:34.95032,lon:135.81056,mark:"×"},
+   {name:"小野",lat:34.96123,lon:135.81272,mark:"×"},
+   {name:"椥辻",lat:34.97268,lon:135.81491,mark:"×"},
+   {name:"東野",lat:34.9824,lon:135.81682,mark:"×"},
+   {name:"山科",lat:34.99133,lon:135.81736,mark:"×"},
+   {name:"御陵",lat:34.99598,lon:135.80188,mark:"×"},
+   {name:"蹴上",lat:35.00801,lon:135.7904,mark:"×"},
+   {name:"東山",lat:35.00944,lon:135.77982,mark:"×"},
+   {name:"三条京阪",lat:35.00922,lon:135.77369,mark:"×"},
+   {name:"京都市役所前",lat:35.01091,lon:135.76895,mark:"×"},
+   {name:"烏丸御池",lat:35.0108,lon:135.75962,mark:"×"},
+   {name:"二条城前",lat:35.01191,lon:135.75042,mark:"×"},
+   {name:"二条",lat:35.01202,lon:135.74177,mark:"×"},
+   {name:"西大路御池",lat:35.01096,lon:135.73062,mark:"×"},
+   {name:"太秦天神川",lat:35.01094,lon:135.71606,mark:"×"}
+  ]
+ }
+,
+ keihan:{
+  name:"京阪本線（淀屋橋〜出町柳）",
+  dirs:{east:"出町柳方面",west:"淀屋橋方面"},
+  // 淀は快速急行・通勤快急・急行が始発・終着のときだけ停車するため、ここでは通過扱い
+  kinds:["普通","区間急行","準急","通勤準急","急行","快速急行","通勤快急","特急","快速特急"],
+  carsOptions:[4,7,8],
+  defaults:{kind:"普通",cars:7,trainNo:""},
+  stations:[
+   {name:"淀屋橋",lat:34.69221,lon:135.50319},
+   {name:"北浜",lat:34.6915,lon:135.50759},
+   {name:"天満橋",lat:34.69039,lon:135.5163},
+   {name:"京橋",lat:34.69702,lon:135.53242},
+   {name:"野江",lat:34.7073,lon:135.54334,stop:["普通"]},
+   {name:"関目",lat:34.71263,lon:135.54699,stop:["普通"]},
+   {name:"森小路",lat:34.71945,lon:135.55168,stop:["普通"]},
+   {name:"千林",lat:34.72405,lon:135.55482,stop:["普通"]},
+   {name:"滝井",lat:34.7279,lon:135.55745,stop:["普通"]},
+   {name:"土居",lat:34.73063,lon:135.55978,stop:["普通"]},
+   {name:"守口市",lat:34.73524,lon:135.56514,stop:["普通","区間急行","準急","急行","快速急行"]},
+   {name:"西三荘",lat:34.73734,lon:135.57589,stop:["普通","区間急行"]},
+   {name:"門真市",lat:34.7381,lon:135.583,stop:["普通","区間急行"]},
+   {name:"古川橋",lat:34.73987,lon:135.59129,stop:["普通","区間急行"]},
+   {name:"大和田",lat:34.74293,lon:135.60255,stop:["普通","区間急行"]},
+   {name:"萱島",lat:34.7474,lon:135.611,stop:["普通","区間急行","準急","通勤準急"]},
+   {name:"寝屋川市",lat:34.764,lon:135.62079,stop:["普通","区間急行","準急","通勤準急","急行","快速急行","通勤快急"]},
+   {name:"香里園",lat:34.78456,lon:135.63094,stop:["普通","区間急行","準急","通勤準急","急行","快速急行","通勤快急"]},
+   {name:"光善寺",lat:34.79776,lon:135.63017,stop:["普通","区間急行","準急","通勤準急"]},
+   {name:"枚方公園",lat:34.81162,lon:135.6395,stop:["普通","区間急行","準急","通勤準急","急行"]},
+   {name:"枚方市",lat:34.81624,lon:135.64872,stop:["普通","区間急行","準急","通勤準急","急行","快速急行","通勤快急","特急"]},
+   {name:"御殿山",lat:34.82917,lon:135.654,stop:["普通","区間急行","準急","通勤準急"]},
+   {name:"牧野",lat:34.84377,lon:135.6655,stop:["普通","区間急行","準急","通勤準急"]},
+   {name:"樟葉",lat:34.86185,lon:135.67534,stop:["普通","区間急行","準急","通勤準急","急行","快速急行","通勤快急","特急"]},
+   {name:"橋本",lat:34.88199,lon:135.68422,stop:["普通","準急","通勤準急"]},
+   {name:"石清水八幡宮",lat:34.88472,lon:135.69982,stop:["普通","準急","通勤準急","急行"]},
+   {name:"淀",lat:34.90652,lon:135.721,stop:["普通","準急","通勤準急"]},
+   {name:"中書島",lat:34.92677,lon:135.76025,stop:["普通","準急","通勤準急","急行","快速急行","通勤快急","特急"]},
+   {name:"伏見桃山",lat:34.9325,lon:135.76436,stop:["普通","準急","通勤準急"]},
+   {name:"丹波橋",lat:34.93892,lon:135.76542,stop:["普通","準急","通勤準急","急行","快速急行","通勤快急","特急"]},
+   {name:"墨染",lat:34.94817,lon:135.7691,stop:["普通","準急","通勤準急"]},
+   {name:"藤森",lat:34.95688,lon:135.77022,stop:["普通","準急","通勤準急"]},
+   {name:"龍谷大前深草",lat:34.96402,lon:135.77014,stop:["普通","準急","通勤準急"]},
+   {name:"伏見稲荷",lat:34.96913,lon:135.76931,stop:["普通","準急","通勤準急","急行"]},
+   {name:"鳥羽街道",lat:34.97371,lon:135.77001,stop:["普通","準急","通勤準急"]},
+   {name:"東福寺",lat:34.98143,lon:135.77001,stop:["普通","準急","通勤準急"]},
+   {name:"七条",lat:34.9901,lon:135.76763,stop:["普通","準急","通勤準急","急行","快速急行","通勤快急","特急","快速特急"]},
+   {name:"清水五条",lat:34.99657,lon:135.7687,stop:["普通","準急","通勤準急","急行"]},
+   {name:"祇園四条",lat:35.00332,lon:135.77193,stop:["普通","準急","通勤準急","急行","快速急行","通勤快急","特急","快速特急"]},
+   {name:"三条",lat:35.00887,lon:135.77234,stop:["普通","準急","通勤準急","急行","快速急行","通勤快急","特急","快速特急"]},
+   {name:"神宮丸太町",lat:35.0185,lon:135.77224,stop:["普通","準急","通勤準急","急行"]},
+   {name:"出町柳",lat:35.03004,lon:135.77264,stop:["普通","準急","通勤準急","急行","快速急行","通勤快急","特急","快速特急"]}
+  ]
+ }
+,
+ nakanoshima:{
+  name:"京阪 中之島線",
+  dirs:{east:"中之島方面",west:"天満橋方面"},
+  kinds:["普通"],
+  carsOptions:[4,7,8],
+  defaults:{kind:"普通",cars:4,trainNo:""},
+  stations:[
+   {name:"天満橋",lat:34.69039,lon:135.5163},
+   {name:"なにわ橋",lat:34.69228,lon:135.50799},
+   {name:"大江橋",lat:34.69436,lon:135.50097},
+   {name:"渡辺橋",lat:34.69405,lon:135.4959},
+   {name:"中之島",lat:34.6917,lon:135.4879}
+  ]
+ },
+ katano:{
+  name:"京阪 交野線",
+  dirs:{east:"私市方面",west:"枚方市方面"},
+  kinds:["普通"],
+  carsOptions:[4],
+  defaults:{kind:"普通",cars:4,trainNo:""},
+  stations:[
+   {name:"枚方市",lat:34.81618,lon:135.64887},
+   {name:"宮之阪",lat:34.81368,lon:135.65669},
+   {name:"星ヶ丘",lat:34.80759,lon:135.65983},
+   {name:"村野",lat:34.80186,lon:135.6642},
+   {name:"郡津",lat:34.79445,lon:135.66989},
+   {name:"交野市",lat:34.78692,lon:135.67564},
+   {name:"河内森",lat:34.77383,lon:135.68565},
+   {name:"私市",lat:34.76763,lon:135.68656}
+  ]
+ },
+ uji:{
+  name:"京阪 宇治線",
+  dirs:{east:"宇治方面",west:"中書島方面"},
+  kinds:["普通"],
+  carsOptions:[4],
+  defaults:{kind:"普通",cars:4,trainNo:""},
+  stations:[
+   {name:"中書島",lat:34.92664,lon:135.76005},
+   {name:"観月橋",lat:34.92815,lon:135.76896},
+   {name:"桃山南口",lat:34.93102,lon:135.78351},
+   {name:"六地蔵",lat:34.93199,lon:135.79323},
+   {name:"木幡",lat:34.92622,lon:135.79609},
+   {name:"黄檗",lat:34.91403,lon:135.80293},
+   {name:"三室戸",lat:34.89896,lon:135.80637},
+   {name:"宇治",lat:34.89516,lon:135.80633}
+  ]
+ },
+ karasuma:{
+  name:"京都市営地下鉄 烏丸線",
+  dirs:{east:"竹田方面",west:"国際会館方面"},
+  kinds:["普通"],
+  carsOptions:[6],
+  defaults:{kind:"普通",cars:6,trainNo:"烏丸線"},
+  stations:[
+   {name:"国際会館",lat:35.06289,lon:135.78509},
+   {name:"松ヶ崎",lat:35.05159,lon:135.77632},
+   {name:"北山",lat:35.05126,lon:135.7656,via:[[35.05135,135.76656],[35.05071,135.76062],[35.05026,135.7597],[35.04963,135.7588],[35.04938,135.7586],[35.04859,135.75831],[35.04791,135.75821],[35.04435,135.75838]]},
+   {name:"北大路",lat:35.04463,lon:135.75838},
+   {name:"鞍馬口",lat:35.03735,lon:135.75933},
+   {name:"今出川",lat:35.03006,lon:135.75933},
+   {name:"丸太町",lat:35.01651,lon:135.75949},
+   {name:"烏丸御池",lat:35.01021,lon:135.75963},
+   {name:"四条",lat:35.00281,lon:135.75968},
+   {name:"五条",lat:34.99522,lon:135.75973},
+   {name:"京都",lat:34.98656,lon:135.75988},
+   {name:"九条",lat:34.97912,lon:135.75975},
+   {name:"十条",lat:34.97249,lon:135.75971},
+   {name:"くいな橋",lat:34.96256,lon:135.75742},
+   {name:"竹田",lat:34.95599,lon:135.75616}
+  ]
+ },
+ tokaido:{
+  name:"JR東海道線（米原〜豊橋）",
+  dirs:{east:"豊橋方面",west:"米原方面"},
+  // 時刻表の「▲」(一部の列車は通過・半数は通過)の駅は、通過として扱っている
+  kinds:["普通","区間快速","快速","新快速","特別快速"],
+  carsOptions:[2,4,6,8,12],
+  defaults:{kind:"普通",cars:8,trainNo:""},
+  stations:[
+   {name:"米原",lat:35.31436,lon:136.28986,via:[[35.31389,136.28984],[35.3176,136.29143],[35.31815,136.29153],[35.31935,136.29216],[35.32229,136.2949],[35.3253,136.29684],[35.32809,136.29916],[35.32866,136.30012],[35.32903,136.30119],[35.32915,136.30201],[35.32909,136.30304],[35.32893,136.3038],[35.32762,136.30792],[35.32693,136.3104],[35.32573,136.31589],[35.32308,136.32728],[35.32282,136.32895],[35.32275,136.33016],[35.32276,136.33124],[35.32296,136.33321],[35.32324,136.33483],[35.32384,136.33694],[35.32455,136.33872],[35.32827,136.34633]]},
+   {name:"醒ケ井",lat:35.32771,lon:136.34519},
+   {name:"近江長岡",lat:35.35908,lon:136.37402},
+   {name:"柏原",lat:35.34459,lon:136.40233},
+   {name:"関ケ原",lat:35.36372,lon:136.47014},
+   {name:"垂井",lat:35.36954,lon:136.53082},
+   {name:"大垣",lat:35.36711,lon:136.61796},
+   {name:"穂積",lat:35.39626,lon:136.69364},
+   {name:"西岐阜",lat:35.40452,lon:136.72326},
+   {name:"岐阜",lat:35.40953,lon:136.75656},
+   {name:"木曽川",lat:35.34799,lon:136.78116,stop:["普通"]},
+   {name:"尾張一宮",lat:35.302,lon:136.79738},
+   {name:"稲沢",lat:35.2531,lon:136.82093,stop:["普通"]},
+   {name:"清洲",lat:35.22548,lon:136.83451,stop:["普通"]},
+   {name:"枇杷島",lat:35.19953,lon:136.86146,stop:["普通"]},
+   {name:"名古屋",lat:35.17136,lon:136.88169},
+   {name:"尾頭橋",lat:35.14705,lon:136.89102,stop:["普通"]},
+   {name:"金山",lat:35.14277,lon:136.9009},
+   {name:"熱田",lat:35.1298,lon:136.91067,stop:["普通"]},
+   {name:"笠寺",lat:35.09532,lon:136.92623,stop:["普通"]},
+   {name:"大高",lat:35.0691,lon:136.94028,stop:["普通"]},
+   {name:"南大高",lat:35.05445,lon:136.94872,stop:["普通"]},
+   {name:"共和",lat:35.03536,lon:136.95458,stop:["普通","区間快速","快速"]},
+   {name:"大府",lat:35.0087,lon:136.9618,stop:["普通","区間快速","快速","新快速"]},
+   {name:"逢妻",lat:34.99824,lon:136.99054,stop:["普通"]},
+   {name:"刈谷",lat:34.9908,lon:137.00971},
+   {name:"野田新町",lat:34.9835,lon:137.02818,stop:["普通"]},
+   {name:"東刈谷",lat:34.97736,lon:137.04363,stop:["普通"]},
+   {name:"三河安城",lat:34.97048,lon:137.06095,stop:["普通"]},
+   {name:"安城",lat:34.96044,lon:137.08642},
+   {name:"西岡崎",lat:34.94662,lon:137.12315,stop:["普通"]},
+   {name:"岡崎",lat:34.92578,lon:137.15723},
+   {name:"相見",lat:34.88804,lon:137.16027,stop:["普通","区間快速"]},
+   {name:"幸田",lat:34.85965,lon:137.16446,stop:["普通","区間快速"]},
+   {name:"三ケ根",lat:34.83643,lon:137.17655,stop:["普通","区間快速"]},
+   {name:"三河塩津",lat:34.82543,lon:137.2015,stop:["普通","区間快速"]},
+   {name:"蒲郡",lat:34.82274,lon:137.22738},
+   {name:"三河三谷",lat:34.81857,lon:137.24775,stop:["普通","区間快速"]},
+   {name:"三河大塚",lat:34.81577,lon:137.28296,stop:["普通","区間快速"]},
+   {name:"愛知御津",lat:34.81258,lon:137.31658,stop:["普通","区間快速"]},
+   {name:"西小坂井",lat:34.79701,lon:137.35273,stop:["普通","区間快速"]},
+   {name:"豊橋",lat:34.76207,lon:137.38267}
+  ]
+ },
+ tokaido2:{
+  name:"JR東海道線（豊橋〜熱海）",
+  dirs:{east:"熱海方面",west:"豊橋方面"},
+  kinds:["普通"],
+  carsOptions:[2,3,4,6,8],
+  defaults:{kind:"普通",cars:6,trainNo:""},
+  stations:[
+   {name:"豊橋",lat:34.76207,lon:137.38267},
+   {name:"二川",lat:34.7258,lon:137.43887},
+   {name:"新所原",lat:34.72326,lon:137.48445},
+   {name:"鷲津",lat:34.71677,lon:137.54619},
+   {name:"新居町",lat:34.69428,lon:137.56882},
+   {name:"弁天島",lat:34.69001,lon:137.60341},
+   {name:"舞阪",lat:34.68569,lon:137.62633},
+   {name:"高塚",lat:34.69043,lon:137.68135},
+   {name:"浜松",lat:34.70406,lon:137.73512},
+   {name:"天竜川",lat:34.71706,lon:137.7794},
+   {name:"豊田町",lat:34.71209,lon:137.8198},
+   {name:"磐田",lat:34.71021,lon:137.85227},
+   {name:"御厨",lat:34.71866,lon:137.88563},
+   {name:"袋井",lat:34.74143,lon:137.926},
+   {name:"愛野",lat:34.75245,lon:137.96184},
+   {name:"掛川",lat:34.7694,lon:138.01454},
+   {name:"菊川",lat:34.76167,lon:138.08539,via:[[34.76157,138.08514],[34.76516,138.09479],[34.76881,138.10439],[34.76922,138.10532],[34.7697,138.10609],[34.77148,138.10787],[34.77248,138.10917],[34.77373,138.11188],[34.77539,138.11624],[34.77588,138.11696],[34.77655,138.1176],[34.77983,138.11956],[34.78045,138.12003],[34.78105,138.1207],[34.78135,138.12125],[34.7818,138.12254],[34.78278,138.1262],[34.78342,138.12743],[34.78406,138.12812],[34.78467,138.12848],[34.78526,138.1287],[34.78568,138.12882],[34.78644,138.12883],[34.78711,138.12866],[34.78956,138.12741],[34.79088,138.127],[34.79289,138.12657],[34.79363,138.12604],[34.79403,138.12565],[34.79532,138.12349],[34.79626,138.12272],[34.79824,138.12173],[34.80399,138.11919],[34.80739,138.11776],[34.80803,138.11762],[34.80909,138.11773],[34.81042,138.11813],[34.81171,138.11883],[34.81275,138.11956],[34.81521,138.12172],[34.81684,138.12344],[34.81871,138.12522],[34.81976,138.12643]]},
+   {name:"金谷",lat:34.81924,lon:138.12583},
+   {name:"島田",lat:34.83015,lon:138.17343},
+   {name:"六合",lat:34.83648,lon:138.20384},
+   {name:"藤枝",lat:34.84957,lon:138.25287},
+   {name:"西焼津",lat:34.8598,lon:138.2856},
+   {name:"焼津",lat:34.87229,lon:138.31848},
+   {name:"用宗",lat:34.92188,lon:138.35932},
+   {name:"安倍川",lat:34.94121,lon:138.3641},
+   {name:"静岡",lat:34.97179,lon:138.38892},
+   {name:"東静岡",lat:34.98408,lon:138.41292},
+   {name:"草薙",lat:35.00229,lon:138.44102},
+   {name:"清水",lat:35.0234,lon:138.4891},
+   {name:"興津",lat:35.05251,lon:138.52191},
+   {name:"由比",lat:35.09712,lon:138.55282},
+   {name:"蒲原",lat:35.11404,lon:138.58283},
+   {name:"新蒲原",lat:35.11941,lon:138.6081},
+   {name:"富士川",lat:35.14113,lon:138.61871},
+   {name:"富士",lat:35.15127,lon:138.65185},
+   {name:"吉原",lat:35.14388,lon:138.70264},
+   {name:"東田子の浦",lat:35.13627,lon:138.74549},
+   {name:"原",lat:35.12494,lon:138.79334},
+   {name:"片浜",lat:35.11837,lon:138.81867},
+   {name:"沼津",lat:35.10304,lon:138.86048},
+   {name:"三島",lat:35.12615,lon:138.9106},
+   {name:"函南",lat:35.10872,lon:138.97098},
+   {name:"熱海",lat:35.10379,lon:139.07781}
+  ]
  }
 };
 // ================= 乗り入れ(直通)路線 =================
@@ -314,6 +589,9 @@ const ROUTES={
 //  ・つなぎ目の駅は1つにまとめ、手前側(到着する側)の路線のデータを使う
 //  ・種別は、つなぐ路線すべてにある種別だけ選べる(例：琵琶湖線を含むと「普通」と「新快速」)
 //  ・両数の選択肢は各路線の合計。両数の上限(carsLimits)は、駅が含まれていれば引き継ぐ
+//  ・kinds / carsOptions(任意)：つなぐ路線から決まる種別・両数を、この指定で置き換える
+//  ・extraKinds(任意)：つなぐ路線にない専用の種別。{"特急":[停車駅の名前,…]} の形で、その駅にだけ停車する
+//  ・kindDisplay(任意)：種別の名前と、画面に出す種別(色・画像・両数制限の対象)が違うときの対応。{"特急(湖西線通過)":"特急"}
 //  ・kindZones(任意)：種別がその種別でいるのは from〜to の区間だけで、それ以外は outside の種別として走る
 const COMPOSITES={
  "thru-kyoto":{name:"東海道・山陽線（姫路〜京都）",dirs:{east:"京都方面",west:"姫路方面"},
@@ -321,20 +599,52 @@ const COMPOSITES={
   // 快速は西明石〜高槻だけが快速で、それ以外の区間は普通(各駅に停車)として走る
   kindZones:{"快速":{from:"西明石",to:"高槻",outside:"普通"},"快速▲":{from:"西明石",to:"高槻",outside:"普通"}}},
  "thru-biwako":{name:"東海道・山陽線〜琵琶湖線（姫路〜敦賀）",dirs:{east:"敦賀方面",west:"姫路方面"},
-  segments:[{route:"kobe",from:"姫路",to:"大阪"},{route:"kyoto",from:"大阪",to:"京都"},{route:"biwako",from:"京都",to:"敦賀"}]},
+  segments:[{route:"kobe",from:"姫路",to:"大阪"},{route:"kyoto",from:"大阪",to:"京都"},{route:"biwako",from:"京都",to:"敦賀"}],
+  // 快速は西明石〜高槻だけが快速で、それ以外の区間は普通として走る(琵琶湖線・北陸線に快速はない)
+  kinds:["普通","快速","新快速"],kindZones:{"快速":{from:"西明石",to:"高槻",outside:"普通"}}},
+ // 特急サンダーバード：大阪〜新大阪〜京都〜湖西線〜敦賀。湖西線内の堅田・近江今津は朝と夜の一部の列車だけが停車し、それ以外は通過する(列車により高槻にも停車する)
+ "thru-thunderbird":{name:"特急サンダーバード（大阪〜敦賀）",dirs:{east:"敦賀方面",west:"大阪方面"},
+  segments:[{route:"kyoto",from:"大阪",to:"京都"},{route:"biwako",from:"京都",to:"山科"},{route:"kosei",from:"山科",to:"敦賀"}],
+  kinds:["特急(湖西線停車)","特急(湖西線通過)"],
+  extraKinds:{"特急(湖西線停車)":["大阪","新大阪","京都","堅田","近江今津","敦賀"],"特急(湖西線通過)":["大阪","新大阪","京都","敦賀"]},
+  kindDisplay:{"特急(湖西線停車)":"特急","特急(湖西線通過)":"特急"},   // 画面には「特急」と表示する
+  carsOptions:[6,9,12]},
+ // 京阪京津線〜京都市営地下鉄東西線：びわ湖浜大津〜御陵〜太秦天神川(京津線の列車なので4両。東西線だけを走る列車は6両)
+ "thru-keishin-tozai":{name:"京阪京津線〜地下鉄東西線（びわ湖浜大津〜太秦天神川）",dirs:{east:"太秦天神川方面",west:"びわ湖浜大津方面"},
+  segments:[{route:"keishin",from:"びわ湖浜大津",to:"御陵"},{route:"tozai",from:"御陵",to:"太秦天神川"}],
+  kinds:["普通"],carsOptions:[4]},
+ // 京阪 中之島線〜京阪本線〜鴨東線：中之島〜出町柳(2026年8月のダイヤ変更で、4両の普通が中之島〜出町柳を直通する)
+ "thru-nakanoshima":{name:"京阪 中之島〜出町柳（中之島線・京阪本線）",dirs:{east:"出町柳方面",west:"中之島方面"},
+  segments:[{route:"nakanoshima",from:"中之島",to:"天満橋"},{route:"keihan",from:"天満橋",to:"出町柳"}],
+  kinds:["普通"],carsOptions:[4,7,8]},
  "thru-kosei":{name:"東海道・山陽線〜湖西線（姫路〜敦賀）",dirs:{east:"敦賀方面",west:"姫路方面"},
-  segments:[{route:"kobe",from:"姫路",to:"大阪"},{route:"kyoto",from:"大阪",to:"京都"},{route:"biwako",from:"京都",to:"山科"},{route:"kosei",from:"山科",to:"敦賀"}]}
+  segments:[{route:"kobe",from:"姫路",to:"大阪"},{route:"kyoto",from:"大阪",to:"京都"},{route:"biwako",from:"京都",to:"山科"},{route:"kosei",from:"山科",to:"敦賀"}],
+  kinds:["普通","快速","新快速"],kindZones:{"快速":{from:"西明石",to:"高槻",outside:"普通"}}}
 };
 function composeRoute(def){
  const parts=def.segments.map(sg=>{
   const r=ROUTES[sg.route],names=r.stations.map(t=>t.name),a=names.indexOf(sg.from),b=names.indexOf(sg.to);
   if(a<0||b<0)throw new Error("乗り入れ路線の定義が不正です："+def.name+"（"+sg.route+"："+sg.from+"→"+sg.to+"）");
-  return {r,sl:a<=b?r.stations.slice(a,b+1):r.stations.slice(b,a+1).reverse()};
+  // 各駅の via(次の駅までの途中の点)も、並べ替えに合わせて向きをそろえる
+  let sl,vias;
+  if(a<=b){sl=r.stations.slice(a,b+1);vias=sl.map((t,k)=>k<sl.length-1?(t.via||[]):[])}
+  else{const f=r.stations.slice(b,a+1);sl=f.slice().reverse();vias=sl.map((t,k)=>k<sl.length-1?(f[f.length-2-k].via||[]).slice().reverse():[])}
+  return {r,sl,vias};
  });
  const stations=[];
- parts.forEach((p,i)=>p.sl.forEach((t,j)=>{if(i>0&&j===0)return;stations.push(Object.assign({},t))})); // つなぎ目は手前側を採用
+ const extra=def.extraKinds||{};
+ parts.forEach((p,i)=>p.sl.forEach((t,j)=>{
+  if(i>0&&j===0){if(p.vias[0].length)stations[stations.length-1].via=p.vias[0];return} // つなぎ目は手前側を採用(次の駅までの via は引き継ぐ)
+  const c=Object.assign({},t);c.via=p.vias[j];
+  if(Object.keys(extra).length){ // 専用種別がある場合は、停車する種別を明示した配列にそろえてから専用種別を足す
+   const base=c.stop?c.stop.slice():p.r.kinds.slice();
+   for(const k of Object.keys(extra))if(extra[k].includes(c.name)&&!base.includes(k))base.push(k);
+   c.stop=base;
+  }
+  stations.push(c);
+ }));
  const names=stations.map(t=>t.name);
- const kinds=parts[0].r.kinds.filter(k=>parts.every(p=>p.r.kinds.includes(k)&&!(p.r.kindChanges&&p.r.kindChanges[k])));
+ const kinds=def.kinds||parts[0].r.kinds.filter(k=>parts.every(p=>p.r.kinds.includes(k)&&!(p.r.kindChanges&&p.r.kindChanges[k])));
  const cars=new Set();
  for(const p of parts){
   (p.r.carsOptions||DEFAULT_CARS).forEach(n=>cars.add(n));
@@ -343,8 +653,8 @@ function composeRoute(def){
  const limits=[];
  for(const p of parts)for(const l of p.r.carsLimits||[])if(names.includes(l.from)&&names.includes(l.to)&&!limits.some(x=>x.from===l.from&&x.to===l.to))limits.push(l);
  const first=parts[0].r.defaults||{};
- return {name:def.name,dirs:def.dirs,kinds,kindZones:def.kindZones,carsOptions:[...cars].sort((a,b)=>a-b),carsLimits:limits,
-  defaults:{kind:kinds.includes(first.kind)?first.kind:kinds[0],cars:first.cars||8,trainNo:""},stations};
+ return {name:def.name,dirs:def.dirs,kinds,kindZones:def.kindZones,kindDisplay:def.kindDisplay,carsOptions:def.carsOptions||[...cars].sort((a,b)=>a-b),carsLimits:limits,
+  defaults:{kind:kinds.includes(first.kind)?first.kind:kinds[0],cars:def.carsOptions?def.carsOptions[Math.floor((def.carsOptions.length-1)/2)]:(first.cars||8),trainNo:""},stations};
 }
 for(const id of Object.keys(COMPOSITES))ROUTES[id]=composeRoute(COMPOSITES[id]);
 // 路線データの検証(JSON読込用)。問題なければ null、あればエラー文を返す
@@ -356,7 +666,7 @@ function validateRoute(o){
  const badCars=a=>!Array.isArray(a)||!a.length||a.some(n=>!Number.isInteger(n)||n<1||n>20);
  if(o.carsOptions!==undefined&&badCars(o.carsOptions))return "carsOptions が不正です";
  if(o.carsByKind!==undefined&&(typeof o.carsByKind!=="object"||o.carsByKind===null||Array.isArray(o.carsByKind)||Object.values(o.carsByKind).some(badCars)))return "carsByKind が不正です";
- if(o.carsLimits!==undefined&&(!Array.isArray(o.carsLimits)||o.carsLimits.some(l=>!l||typeof l.from!=="string"||typeof l.to!=="string"||!Number.isInteger(l.max)||l.max<1)))return "carsLimits が不正です";
+ if(o.carsLimits!==undefined&&(!Array.isArray(o.carsLimits)||o.carsLimits.some(l=>!l||typeof l.from!=="string"||typeof l.to!=="string"||!Number.isInteger(l.max)||l.max<1||(l.except!==undefined&&(!Array.isArray(l.except)||l.except.some(x=>typeof x!=="string"))))))return "carsLimits が不正です";
  if(o.kindChanges!==undefined){
   if(typeof o.kindChanges!=="object"||o.kindChanges===null||Array.isArray(o.kindChanges))return "kindChanges が不正です";
   for(const k of Object.keys(o.kindChanges)){
@@ -365,6 +675,7 @@ function validateRoute(o){
    if(!c||typeof c.at!=="string"||!o.kinds.includes(c.from)||!o.kinds.includes(c.to)||!["east","west"].includes(c.direction))return "kindChanges["+k+"]: at / from / to / direction(east か west)を確認してください";
   }
  }
+ if(o.kindDisplay!==undefined&&(typeof o.kindDisplay!=="object"||o.kindDisplay===null||Array.isArray(o.kindDisplay)||Object.values(o.kindDisplay).some(v=>typeof v!=="string")))return "kindDisplay が不正です";
  if(o.kindZones!==undefined){
   if(typeof o.kindZones!=="object"||o.kindZones===null||Array.isArray(o.kindZones))return "kindZones が不正です";
   for(const k of Object.keys(o.kindZones)){
@@ -379,6 +690,7 @@ function validateRoute(o){
   if(!t||typeof t.name!=="string"||!t.name)return "stations["+i+"]: name が不正です";
   if(!Number.isFinite(t.lat)||!Number.isFinite(t.lon)||Math.abs(t.lat)>90||Math.abs(t.lon)>180)return "stations["+i+"]: lat/lon が不正です";
   if(t.stop!==undefined&&!Array.isArray(t.stop))return "stations["+i+"]: stop は配列で指定してください";
+  if(t.via!==undefined&&(!Array.isArray(t.via)||t.via.some(v=>!Array.isArray(v)||v.length!==2||!Number.isFinite(v[0])||!Number.isFinite(v[1]))))return "stations["+i+"]: via は [緯度,経度] の配列で指定してください";
   if(t.mark!==undefined){
    const ok=v=>(typeof v==="string"&&v)||Number.isFinite(v);
    if(!(ok(t.mark)||(t.mark&&typeof t.mark==="object"&&!Array.isArray(t.mark)&&Object.keys(t.mark).length&&Object.values(t.mark).every(ok))))return "stations["+i+"]: mark は文字列・数値、または両数ごとの {\"8\":\"B\"} 形式で指定してください";
@@ -393,10 +705,11 @@ function dist(a,b){const R=6371000,dLat=rad(b.lat-a.lat),dLon=rad(b.lon-a.lon),x
 // ---- 状態 ----------------------------------------------------------
 // pos       : 始発駅からの走行距離(m)。駅間の直線距離を積み上げた「疑似キロ程」
 // departIdx : 直前に停車した(または始発の)駅の番号
+// startIdx  : デモ走行の開始駅(いまの走行方向での駅番号)
 // dwell     : 停車中の残りtick数(0なら走行中)
 // source    : 位置の入力元 "demo"(疑似走行) / "gps"(現在地)。gpsState: wait(測位中) low(精度低) off(路線外) ok
 const TICK=0.5, DWELL_TICKS=8;           // 0.5秒刻み、停車時間は約4秒
-const S={lineKey:"kyoto",direction:"east",kind:"普通",cars:8,trainNo:"3420M",demoSpeed:65,pos:0,departIdx:0,dwell:0,speed:0,finished:false,
+const S={lineKey:"kyoto",direction:"east",kind:"普通",cars:8,trainNo:"3420M",demoSpeed:65,pos:0,departIdx:0,dwell:0,speed:0,finished:false,startIdx:0,
  source:"demo",gpsState:"wait",gpsReady:false,gpsSpeed:null,speedKnown:true,offDist:0};
 // 種別画像：メニューの「種別画像を設定」で選んだ画像は、このブラウザに保存されます(localStorage)。
 // ファイルに直接書く場合は、種別名→画像パス/データURIで指定します。 例: {"新快速":"images/shinkaisoku.png"}
@@ -408,28 +721,38 @@ const KIND_IMAGES_BUILTIN={
 };
 let userKindImages={},lastSvcKey="";
 try{userKindImages=JSON.parse(localStorage.getItem("kindImages")||"{}")||{}}catch(e){}
-const imageOf=k=>userKindImages[k]||KIND_IMAGES_BUILTIN[k]||"";
+// 種別画像：その種別の画像を優先し、なければ「▲」を除いた種別(快速▲なら快速)の画像を使う
+const imageOf=k=>{const b=k.replace(/▲$/,"");return userKindImages[k]||KIND_IMAGES_BUILTIN[k]||userKindImages[b]||KIND_IMAGES_BUILTIN[b]||""};
 function saveKindImages(){try{localStorage.setItem("kindImages",JSON.stringify(userKindImages));return true}catch(e){return false}}
 let R=null,demoTimer=null,watchId=null,gpsPoint=null,lastFix=null,spoken=new Set();
 
 function readSettings(){
  S.lineKey=$("route").value;S.direction=$("direction").value;S.kind=$("kind").value;
  S.cars=Number($("count").value);S.trainNo=$("number").value.trim()||"----";S.demoSpeed=Number($("demospeed").value);
+ S.startIdx=Number($("startstation").value)||0;
 }
 // 路線を組み立て、駅間の実距離(累積)を座標から計算する
 function buildRoute(){
  const base=ROUTES[S.lineKey].stations;
- const st=S.direction==="east"?base:[...base].reverse();
- const cum=[0];for(let i=1;i<st.length;i++)cum.push(cum[i-1]+dist(st[i-1],st[i]));
+ const east=S.direction==="east",st=east?base:[...base].reverse();
+ // 駅 i から次の駅へ向かう途中の点(via)。西向きは、駅の並びを逆にした分、点の順番も逆にする
+ const viaOf=i=>east?(base[i].via||[]):(base[base.length-2-i].via||[]).slice().reverse();
+ // 駅の累積距離(cum)と、線路の形に沿った折れ線(poly)を作る。via がなければ駅どうしを直線で結ぶ
+ const cum=[0],poly=[{lat:st[0].lat,lon:st[0].lon,cum:0}];
+ for(let i=0;i<st.length-1;i++){
+  let len=0,prev=st[i];
+  for(const v of viaOf(i)){const q={lat:v[0],lon:v[1]};len+=dist(prev,q);poly.push({lat:q.lat,lon:q.lon,cum:cum[i]+len});prev=q}
+  len+=dist(prev,st[i+1]);cum.push(cum[i]+len);poly.push({lat:st[i+1].lat,lon:st[i+1].lon,cum:cum[i+1]});
+ }
  // 路線外とみなす距離：駅間が長い路線ほど直線近似のずれが大きいので緩める(300〜1500m)
  let maxSeg=0;for(let i=1;i<cum.length;i++)maxSeg=Math.max(maxSeg,cum[i]-cum[i-1]);
  // 両数の上限区間(carsLimits)を、いまの方向の走行距離(lo〜hi)に直しておく
  const limits=[];
  for(const l of ROUTES[S.lineKey].carsLimits||[]){
   const ia=st.findIndex(t=>t.name===l.from),ib=st.findIndex(t=>t.name===l.to);
-  if(ia>=0&&ib>=0)limits.push({lo:Math.min(cum[ia],cum[ib]),hi:Math.max(cum[ia],cum[ib]),max:l.max});
+  if(ia>=0&&ib>=0)limits.push({lo:Math.min(cum[ia],cum[ib]),hi:Math.max(cum[ia],cum[ib]),max:l.max,ex:l.except||[]});
  }
- R={st,cum,limits,offLimit:Math.min(1500,Math.max(300,maxSeg*0.15))};
+ R={st,cum,poly,limits,offLimit:Math.min(1500,Math.max(300,maxSeg*0.15))};
 }
 // stop 未指定の駅は全種別が停車
 const stopsAt=(st,kind)=>!st.stop||st.stop.includes(kind);
@@ -468,10 +791,12 @@ function nextStopIdx(from){
  for(let i=from+1;i<R.st.length;i++)if(stopsAt(R.st[i],kindAt(i)))return i;
  return R.st.length-1;
 }
+// 種別の名前から、画面に出す種別(kindDisplay)を求める。指定がなければ名前のまま
+const displayOf=k=>((ROUTES[S.lineKey]||{}).kindDisplay||{})[k]||k;
 // 現在位置に適用される両数の上限(なければ null)
 function carsLimit(){
  let m=null;
- for(const l of R.limits||[])if(S.pos>=l.lo-1&&S.pos<=l.hi+1)m=m===null?l.max:Math.min(m,l.max);
+ for(const l of R.limits||[])if(!l.ex.includes(displayOf(S.kind))&&S.pos>=l.lo-1&&S.pos<=l.hi+1)m=m===null?l.max:Math.min(m,l.max);
  return m;
 }
 // 上限区間にいる間は、上限を超える両数を選べなくする。超えている場合は上限まで減らす(切り離し)
@@ -482,12 +807,12 @@ function applyCarsLimit(){
  if(m!==null&&S.cars>m){S.cars=m;if(same)$("count").value=String(m)}
 }
 function speak(t,key){if(spoken.has(key))return;spoken.add(key);if("speechSynthesis"in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="ja-JP";u.rate=1.05;speechSynthesis.speak(u)}}
-function serviceClass(k){return {"普通":"local","快速":"rapid","快速▲":"rapid","新快速":"special","特急":"limited"}[k]||"local"}
+function serviceClass(k){return {"普通":"local","区間急行":"local","準急":"local","通勤準急":"local","区間快速":"local","特別快速":"special","快速":"rapid","快速▲":"rapid","急行":"rapid","快速急行":"rapid","通勤快急":"rapid","新快速":"special","特急":"limited","快速特急":"limited"}[k]||"local"}
 function setDistance(m){$("distance").textContent=m>=1000?(m/1000).toFixed(1)+"km":Math.round(m)+"m"}
 
 // 種別表示：画像があれば画像、なければ(または読込失敗時は)文字
 function renderService(){
- const kd=effKind(),el=$("service"),src=imageOf(kd),key=kd+"|"+src;
+ const kd=displayOf(effKind()),el=$("service"),src=imageOf(kd),key=kd+"|"+src;
  if(key===lastSvcKey)return;lastSvcKey=key;
  const asText=()=>{el.className="service "+serviceClass(kd);el.textContent=kd};
  if(!src){asText();return}
@@ -540,7 +865,11 @@ function demoTick(){
  render();
 }
 function stopDemo(){if(demoTimer){clearInterval(demoTimer);demoTimer=null}}
-function resetState(){S.pos=0;S.departIdx=0;S.dwell=0;S.speed=0;S.finished=false;S.gpsState="wait";S.gpsReady=false;S.speedKnown=true;spoken.clear();render()}
+function resetState(){
+ // デモの開始駅。通過駅から始めるときは、その手前で最後に停車する駅を「発車済みの駅」とする。終点からは走れないので1つ手前まで
+ const i=Math.max(0,Math.min(S.startIdx||0,R.st.length-2));
+ let dep=0;for(let k=0;k<=i;k++)if(k===0||stopsAt(R.st[k],kindAt(k)))dep=k;
+ S.pos=R.cum[i];S.departIdx=dep;S.dwell=0;S.speed=0;S.finished=false;S.gpsState="wait";S.gpsReady=false;S.speedKnown=true;spoken.clear();render()}
 
 // ---- GPS連動 --------------------------------------------------------
 // 現在地を路線(駅を結んだ折れ線)に投影し、始発からの距離 pos と、路線からのずれ off を求める
@@ -548,11 +877,11 @@ function project(p){
  const kx=111320*Math.cos(rad(p.lat)),ky=110540;
  const xy=q=>[(q.lon-p.lon)*kx,(q.lat-p.lat)*ky];
  let best=null;
- for(let i=0;i<R.st.length-1;i++){
-  const [ax,ay]=xy(R.st[i]),[bx,by]=xy(R.st[i+1]),dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+ for(let i=0;i<R.poly.length-1;i++){
+  const A=R.poly[i],B=R.poly[i+1],[ax,ay]=xy(A),[bx,by]=xy(B),dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
   const t=L2?Math.max(0,Math.min(1,(-ax*dx-ay*dy)/L2)):0;
   const off=Math.hypot(ax+t*dx,ay+t*dy);
-  if(!best||off<best.off)best={off,pos:R.cum[i]+t*(R.cum[i+1]-R.cum[i])};
+  if(!best||off<best.off)best={off,pos:A.cum+t*(B.cum-A.cum)};
  }
  return best;
 }
@@ -575,6 +904,14 @@ function applyGps(p){
 
 $("openmenu").onclick=()=>$("overlay").classList.add("open");
 $("close").onclick=()=>$("overlay").classList.remove("open");
+// デモ開始駅のリスト：選んだ路線・方面の走行順に並べる(終点は除く)
+function refreshStarts(){
+ const r=ROUTES[$("route").value],names=r.stations.map(t=>t.name);
+ if($("direction").value!=="east")names.reverse();
+ const idx=names.map((n,i)=>i).slice(0,-1);
+ fillSelect($("startstation"),idx,i=>names[i]+(i===0?"(始発)":""));
+ $("startstation").value="0";
+}
 // 路線リスト・種別・両数・方面ラベルをROUTESから作る
 function fillSelect(sel,items,labelOf=x=>x){sel.textContent="";for(const it of items){const o=document.createElement("option");o.value=String(it);o.textContent=labelOf(it);sel.appendChild(o)}}
 function populateRoutes(){fillSelect($("route"),Object.keys(ROUTES),k=>ROUTES[k].name)}
@@ -586,7 +923,7 @@ function carsFor(r,kind){
 // 種別変更つきの列車は direction の方向のときだけ選べる
 const kindsFor=(r,dir)=>r.kinds.filter(k=>!(r.kindChanges&&r.kindChanges[k]&&r.kindChanges[k].direction!==dir));
 // 種別画像は、種別変更つきの列車では変更前の種別を対象にする
-const imgKindOf=k=>{const c=(ROUTES[$("route").value].kindChanges||{})[k];return c?c.from:k};
+const imgKindOf=k=>{const r=ROUTES[$("route").value],c=(r.kindChanges||{})[k];return c?c.from:((r.kindDisplay||{})[k]||k)};
 function applyRouteDefaults(k){
  const r=ROUTES[k],d=r.defaults||{};
  $("direction").options[0].text=r.dirs.east;$("direction").options[1].text=r.dirs.west;
@@ -595,6 +932,7 @@ function applyRouteDefaults(k){
  const cars=carsFor(r,$("kind").value);fillSelect($("count"),cars);
  $("count").value=String(cars.includes(d.cars)?d.cars:cars[cars.length-1]);
  $("number").value=d.trainNo||"";
+ refreshStarts();
  applyCarsLimit();
 }
 $("route").onchange=()=>applyRouteDefaults($("route").value);
@@ -606,6 +944,7 @@ $("kind").onchange=()=>{
 };
 // 方面を変えたら、その方向で選べる種別に入れ替える(いまの種別が選べなければ先頭に戻す)
 $("direction").onchange=()=>{
+ refreshStarts();
  const ks=kindsFor(ROUTES[$("route").value],$("direction").value),cur=$("kind").value;
  fillSelect($("kind"),ks);$("kind").value=ks.includes(cur)?cur:ks[0];$("kind").onchange();
 };
@@ -621,10 +960,18 @@ $("importfile").onchange=async e=>{
   $("gpsreadout").textContent="路線データを読み込みました："+o.name+"（"+o.stations.length+"駅）。「設定を反映」で適用";
  }catch(err){$("gpsreadout").textContent="路線データの読込エラー："+err.message}
 };
-$("exportbtn").onclick=()=>{
- const k=$("route").value,o=Object.assign({id:k.replace(/^user-/,"")},ROUTES[k]);
+// 公開ページ(アーティファクト)ではリンクによる直接ダウンロードが使えないため、downloads 機能で保存する(使えない環境では従来のリンク方式)
+$("exportbtn").onclick=async()=>{
+ const k=$("route").value,o=Object.assign({id:k.replace(/^user-/,"")},ROUTES[k]),json=JSON.stringify(o,null,1);
+ let dl=null;
+ try{dl=window.claude&&window.claude.use?await window.claude.use("downloads"):null}catch(e){dl=null}
+ if(dl){
+  try{await dl.save({filename:o.id+".json",data:json})}
+  catch(err){if(!err||err.code!=="declined")$("gpsreadout").textContent="路線データを保存できませんでした"}
+  return;
+ }
  const a=document.createElement("a");
- a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:"application/json"}));
+ a.href=URL.createObjectURL(new Blob([json],{type:"application/json"}));
  a.download=o.id+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 // 種別画像の設定・削除(メニューで選択中の種別が対象)
