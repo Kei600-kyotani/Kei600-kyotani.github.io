@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#242424">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Train Navi風">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="description" content="GPS Train Navi風の個人学習用・鉄道案内画面シミュレーター">
 <title>GPS Train Navi風・画面シミュレーター</title>
 <style>
@@ -107,6 +114,7 @@ button.warn{border-color:#8b2020;background:#ffe6e6}
 // ================= 路線データ =================
 // 路線を追加するには ROUTES に1件足すだけです(メニューの「路線データ読込」でJSONから追加も可能)。
 //  name      : 路線名(メニューに表示)
+//  company   : メニューの見出しになる会社名(任意)。省略すると「読み込んだ路線」にまとまる
 //  dirs      : 進行方向ラベル。east=stationsの並び順どおり、west=逆向き
 //  kinds     : 列車種別(先頭が既定)。色は serviceClass() の4種(普通/快速/新快速/特急)以外は白地になります
 //  carsOptions / defaults : 両数の選択肢、既定の種別・両数・列車番号(省略可)
@@ -582,6 +590,36 @@ const ROUTES={
    {name:"函南",lat:35.10872,lon:138.97098},
    {name:"熱海",lat:35.10379,lon:139.07781}
   ]
+ },
+ tokaido3:{
+  name:"JR東海道線（熱海〜東京）",
+  dirs:{east:"東京方面",west:"熱海方面"},
+  kinds:["普通"],
+  carsOptions:[5,10,15],
+  defaults:{kind:"普通",cars:15,trainNo:""},
+  stations:[
+   {name:"熱海",lat:35.10376,lon:139.07794},
+   {name:"湯河原",lat:35.14612,lon:139.1022},
+   {name:"真鶴",lat:35.15675,lon:139.13213},
+   {name:"根府川",lat:35.20255,lon:139.13862},
+   {name:"早川",lat:35.2388,lon:139.14504},
+   {name:"小田原",lat:35.25611,lon:139.15577},
+   {name:"鴨宮",lat:35.27569,lon:139.17991},
+   {name:"国府津",lat:35.2814,lon:139.21495},
+   {name:"二宮",lat:35.29867,lon:139.25675},
+   {name:"大磯",lat:35.3115,lon:139.31334},
+   {name:"平塚",lat:35.32763,lon:139.34947},
+   {name:"茅ケ崎",lat:35.33042,lon:139.40738},
+   {name:"辻堂",lat:35.33684,lon:139.4459},
+   {name:"藤沢",lat:35.33884,lon:139.48667},
+   {name:"大船",lat:35.35414,lon:139.53116},
+   {name:"戸塚",lat:35.4001,lon:139.53441},
+   {name:"横浜",lat:35.46554,lon:139.62218},
+   {name:"川崎",lat:35.53136,lon:139.69681},
+   {name:"品川",lat:35.62855,lon:139.73902},
+   {name:"新橋",lat:35.6663,lon:139.75847},
+   {name:"東京",lat:35.68125,lon:139.76671}
+  ]
  }
 };
 // ================= 乗り入れ(直通)路線 =================
@@ -684,6 +722,7 @@ function validateRoute(o){
    if(!z||typeof z.from!=="string"||typeof z.to!=="string"||!o.kinds.includes(z.outside))return "kindZones["+k+"]: from / to / outside(kinds にある種別)を確認してください";
   }
  }
+ if(o.company!==undefined&&typeof o.company!=="string")return "company は文字列で指定してください";
  if(!Array.isArray(o.stations)||o.stations.length<2)return "stations は2駅以上必要です";
  for(let i=0;i<o.stations.length;i++){
   const t=o.stations[i];
@@ -914,7 +953,28 @@ function refreshStarts(){
 }
 // 路線リスト・種別・両数・方面ラベルをROUTESから作る
 function fillSelect(sel,items,labelOf=x=>x){sel.textContent="";for(const it of items){const o=document.createElement("option");o.value=String(it);o.textContent=labelOf(it);sel.appendChild(o)}}
-function populateRoutes(){fillSelect($("route"),Object.keys(ROUTES),k=>ROUTES[k].name)}
+// 路線の選択メニュー：会社ごとの見出し(optgroup)に分けて並べる
+//  ・会社は路線データの company で指定できる。なければ下の ROUTE_COMPANY、それもなければ「直通運転」(thru- で始まる路線)か「読み込んだ路線」
+const ROUTE_GROUPS=["JR東日本","JR東海","JR西日本","京阪電気鉄道","京都市営地下鉄","直通運転"];   // 見出しの並び順
+const ROUTE_COMPANY={tokaido3:"JR東日本",tokaido2:"JR東海",tokaido:"JR東海",kyoto:"JR西日本",kobe:"JR西日本",biwako:"JR西日本",kosei:"JR西日本",
+ keihan:"京阪電気鉄道",nakanoshima:"京阪電気鉄道",keishin:"京阪電気鉄道",ishiyama:"京阪電気鉄道",katano:"京阪電気鉄道",uji:"京阪電気鉄道",karasuma:"京都市営地下鉄",tozai:"京都市営地下鉄"};
+const ROUTE_ORDER=["tokaido3","tokaido2","tokaido","kyoto","kobe","biwako","kosei","keihan","nakanoshima","keishin","ishiyama","katano","uji","karasuma","tozai",
+ "thru-kyoto","thru-biwako","thru-kosei","thru-thunderbird","thru-nakanoshima","thru-keishin-tozai"];   // 同じ会社の中での並び順(ここにないものは最後)
+function companyOf(id){return ROUTES[id].company||ROUTE_COMPANY[id]||(id.startsWith("thru-")?"直通運転":"読み込んだ路線")}
+function populateRoutes(){
+ const sel=$("route"),groups=new Map();
+ sel.textContent="";
+ const rank=id=>{const i=ROUTE_ORDER.indexOf(id);return i<0?1e6:i};
+ for(const id of Object.keys(ROUTES).sort((a,b)=>rank(a)-rank(b))){
+  const c=companyOf(id);if(!groups.has(c))groups.set(c,[]);groups.get(c).push(id);
+ }
+ const labels=[...ROUTE_GROUPS.filter(c=>groups.has(c)),...[...groups.keys()].filter(c=>!ROUTE_GROUPS.includes(c))];
+ for(const c of labels){
+  const og=document.createElement("optgroup");og.label=c;
+  for(const id of groups.get(c)){const o=document.createElement("option");o.value=id;o.textContent=ROUTES[id].name;og.appendChild(o)}
+  sel.appendChild(og);
+ }
+}
 // 種別ごとに両数の選択肢が違う路線(carsByKind)に対応。なければ carsOptions → 既定の順
 function carsFor(r,kind){
  const rule=(r.kindChanges||{})[kind],k=(r.carsByKind&&r.carsByKind[kind])?kind:(rule?rule.from:kind); // 種別変更つきは変更前の種別の選択肢を使う
@@ -1019,7 +1079,13 @@ $("gpsstart").onclick=()=>{
 $("gpsstop").onclick=()=>{if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;if(S.source==="gps"){S.source="demo";lastFix=null;resetState()}$("gpsdot").classList.remove("on");$("gpslabel").textContent="GPS停止";$("gpsreadout").textContent="GPS位置取得を停止しました";};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopDemo()});
 if("wakeLock"in navigator){let lock;const requestLock=async()=>{try{lock=await navigator.wakeLock.request("screen")}catch(e){}};document.addEventListener("visibilitychange",()=>{if(!document.hidden)requestLock()});requestLock()}
-populateRoutes();applyRouteDefaults("kyoto");readSettings();buildRoute();render();
+populateRoutes();$("route").value="kyoto";applyRouteDefaults("kyoto");readSettings();buildRoute();render();
+</script>
+<script>
+// PWA：オフラインでも起動できるように、サービスワーカー(sw.js)を登録する
+if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
+ window.addEventListener("load",()=>{navigator.serviceWorker.register("./sw.js").catch(()=>{})});
+}
 </script>
 </body>
 </html>
