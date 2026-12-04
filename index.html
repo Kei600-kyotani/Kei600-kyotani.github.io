@@ -88,6 +88,7 @@ button.warn{border-color:#8b2020;background:#ffe6e6}
    <label class="field">編成両数<select id="count"><option>2</option><option>4</option><option>6</option><option selected>8</option><option>12</option></select></label>
    <label class="field">列車番号<input id="number" value="3420M" maxlength="12"></label>
    <label class="field">デモ速度<select id="demospeed"><option value="35">低速</option><option value="65" selected>標準</option><option value="100">高速</option></select></label>
+   <label class="field">停車案内の出し方<select id="alertmode"><option value="dist">距離で出す</option><option value="decel">減速を検知したら出す</option></select></label>
   </div>
   <div class="actions">
    <button class="action" id="apply">設定を反映</button>
@@ -747,8 +748,17 @@ function dist(a,b){const R=6371000,dLat=rad(b.lat-a.lat),dLon=rad(b.lon-a.lon),x
 // startIdx  : デモ走行の開始駅(いまの走行方向での駅番号)
 // dwell     : 停車中の残りtick数(0なら走行中)
 // source    : 位置の入力元 "demo"(疑似走行) / "gps"(現在地)。gpsState: wait(測位中) low(精度低) off(路線外) ok
+// 案内を出す、次に停車する駅までの距離(m)。大きくすると早く、小さくすると遅く案内する(短い駅間では駅間の長さに合わせて縮める)
+const BRAKE_M=600;      // 「停車」(白黒点滅)の案内
+const STOPMARK_M=200;   // 「停目確認」の案内
+// 停車案内の出し方「減速を検知したら出す」用の設定
+const DECEL_RANGE_M=800;      // 次に停車する駅までこの距離(m)以内に入ったら減速を見張る(短い駅間では駅間の半分まで)
+const DECEL_FALLBACK_M=300;   // 減速を検知できなくても、この距離(m)まで来たら案内を出す(短い駅間では駅間の3割まで)
+const DECEL_DROP_MS=2.0;      // 直近 DECEL_WINDOW_S 秒の最高速度より、これだけ(m/s)遅くなったら「減速中」とみなす(約7km/h)
+const DECEL_WINDOW_S=10;
+const DEMO_ACCEL=0.8, DEMO_DECEL=0.8;   // デモ走行の加速・減速(m/s²)。デモでも減速を再現するため
 const TICK=0.5, DWELL_TICKS=8;           // 0.5秒刻み、停車時間は約4秒
-const S={lineKey:"kyoto",direction:"east",kind:"普通",cars:8,trainNo:"3420M",demoSpeed:65,pos:0,departIdx:0,dwell:0,speed:0,finished:false,startIdx:0,
+const S={lineKey:"kyoto",direction:"east",kind:"普通",cars:8,trainNo:"3420M",demoSpeed:65,pos:0,departIdx:0,dwell:0,speed:0,finished:false,startIdx:0,alertMode:"dist",hist:[],decel:false,brakeLatch:-1,clock:0,
  source:"demo",gpsState:"wait",gpsReady:false,gpsSpeed:null,speedKnown:true,offDist:0};
 // 種別画像：メニューの「種別画像を設定」で選んだ画像は、このブラウザに保存されます(localStorage)。
 // ファイルに直接書く場合は、種別名→画像パス/データURIで指定します。 例: {"新快速":"images/shinkaisoku.png"}
@@ -878,13 +888,13 @@ function render(){
  if(S.source==="gps"&&S.gpsSpeed!=null&&S.gpsSpeed<1&&d<=60){$("station").textContent=R.st[ni].name;$("subline").textContent="停車中";$("distance").textContent="--";return}
  setDistance(d);
  // 短い駅間でも出発直後に警告が出ないよう、案内距離を駅間の長さに合わせて縮める
- const seg=R.cum[ni]-R.cum[S.departIdx],lim1=Math.min(800,seg*0.5),lim2=Math.min(200,seg*0.2);
+ const seg=R.cum[ni]-R.cum[S.departIdx],lim1=Math.min(BRAKE_M,seg*0.5),lim2=Math.min(STOPMARK_M,seg*0.2);
  if(d<=lim2){
   const mk=markOf(R.st[ni],S.cars,kindAt(ni));
   $("main").classList.add("alert");$("station").textContent="停目確認";
   $("subline").textContent=mk?STOPMARK_SUB.replace("{m}",mk):S.cars+"両停車";
   speak(mk?STOPMARK_VOICE.replace("{m}",mk.replace(/[×✕✗]/g,"バツ")):"ていもく確認。"+S.cars+"両停車","stopmark-"+ni);
- }else if(d<=lim1){
+ }else if(brakeOn(ni,d,seg,lim1)){
   $("main").classList.add("alert","stopping");$("station").textContent="停　車";$("subline").textContent="停車位置案内（シミュレーション）";
   speak("停車、停車、停車","brake-"+ni);
  }else{
@@ -893,12 +903,29 @@ function render(){
   $("subline").textContent="次の停車駅"+(pass.length?"（"+pass.join("・")+" 通過）":"");
  }
 }
+// 速度の履歴(m/s)から、直近の最高速度より DECEL_DROP_MS 以上遅くなっていれば「減速中」とする
+function noteSpeed(v,t){
+ S.hist.push([t,v]);while(S.hist.length>1&&t-S.hist[0][0]>DECEL_WINDOW_S)S.hist.shift();
+ let peak=0;for(const h of S.hist)peak=Math.max(peak,h[1]);
+ S.decel=peak-v>=DECEL_DROP_MS;
+}
+// 「停車」の案内を出すか。距離モードは lim1 以内。減速モードは、範囲内で減速を検知したら出して、駅に着くまで出し続ける
+function brakeOn(ni,d,seg,lim1){
+ if(S.alertMode!=="decel")return d<=lim1;
+ if(S.brakeLatch===ni)return true;
+ const range=Math.min(DECEL_RANGE_M,seg*0.5),fb=Math.min(DECEL_FALLBACK_M,seg*0.3);
+ if((d<=range&&S.decel)||d<=fb){S.brakeLatch=ni;return true}
+ return false;
+}
 function demoTick(){
  if(S.dwell>0){S.dwell--;S.speed=0;render();return}
- S.speed=S.demoSpeed;S.pos+=S.demoSpeed/3.6*TICK;
  const ni=nextStopIdx(S.departIdx);
+ // 発車直後は加速し、次の停車駅が近づくと減速する(最高速度は「デモ速度」)
+ const d0=Math.max(0,R.cum[ni]-S.pos),run=Math.max(0,S.pos-R.cum[S.departIdx]);
+ const v=Math.min(S.demoSpeed/3.6,Math.sqrt(2*DEMO_DECEL*d0)+1.5,Math.sqrt(2*DEMO_ACCEL*run)+1.5);
+ S.speed=v*3.6;S.pos+=v*TICK;S.clock+=TICK;noteSpeed(v,S.clock);
  if(S.pos>=R.cum[ni]){
-  S.pos=R.cum[ni];S.departIdx=ni;S.speed=0;
+  S.pos=R.cum[ni];S.departIdx=ni;S.speed=0;S.hist=[];S.decel=false;
   if(ni>=R.st.length-1){S.finished=true;stopDemo()}else S.dwell=DWELL_TICKS;
  }
  render();
@@ -908,7 +935,7 @@ function resetState(){
  // デモの開始駅。通過駅から始めるときは、その手前で最後に停車する駅を「発車済みの駅」とする。終点からは走れないので1つ手前まで
  const i=Math.max(0,Math.min(S.startIdx||0,R.st.length-2));
  let dep=0;for(let k=0;k<=i;k++)if(k===0||stopsAt(R.st[k],kindAt(k)))dep=k;
- S.pos=R.cum[i];S.departIdx=dep;S.dwell=0;S.speed=0;S.finished=false;S.gpsState="wait";S.gpsReady=false;S.speedKnown=true;spoken.clear();render()}
+ S.pos=R.cum[i];S.departIdx=dep;S.dwell=0;S.speed=0;S.finished=false;S.gpsState="wait";S.gpsReady=false;S.speedKnown=true;S.hist=[];S.decel=false;S.brakeLatch=-1;spoken.clear();render()}
 
 // ---- GPS連動 --------------------------------------------------------
 // 現在地を路線(駅を結んだ折れ線)に投影し、始発からの距離 pos と、路線からのずれ off を求める
@@ -929,13 +956,16 @@ function applyGps(p){
  if(S.source!=="gps"||!p)return;
  const last=R.st.length-1,c=p.coords;
  S.gpsSpeed=c.speed==null?null:c.speed;S.speedKnown=c.speed!=null;S.speed=c.speed==null?0:c.speed*3.6;
+ if(c.speed!=null)noteSpeed(c.speed,(p.timestamp||Date.now())/1000);else S.decel=false;
  if(c.accuracy>200){if(!S.gpsReady)S.gpsState="low";render();return} // 精度が低い測位は使わない
  const pr=project({lat:c.latitude,lon:c.longitude});
  if(pr.off>R.offLimit){S.gpsState="off";S.offDist=pr.off;render();return}
  S.gpsState="ok";S.pos=pr.pos;
  // 直前に発車した停車駅：その駅を40m以上通り過ぎたら「発車済み」とみなす(駅座標が概略値のため余裕を持たせる)
  let dep=0;for(let i=0;i<=last;i++)if((i===0||stopsAt(R.st[i],kindAt(i)))&&R.cum[i]+40<=S.pos)dep=i;
+ const prevDep=S.departIdx;
  S.departIdx=S.gpsReady?Math.max(S.departIdx,dep):dep; // 測位が揺れても駅は戻さない
+ if(S.departIdx!==prevDep){S.hist=[];S.decel=false}
  S.gpsReady=true;
  S.finished=S.pos>=R.cum[last]-30;if(S.finished)S.departIdx=last;
  render();
@@ -1054,6 +1084,8 @@ $("kindimgdel").onclick=()=>{
  const k=imgKindOf($("kind").value);delete userKindImages[k];saveKindImages();
  $("gpsreadout").textContent="「"+k+"」の画像を削除しました";lastSvcKey="";render();
 };
+// 停車案内の出し方(距離 / 減速を検知)。選んだ方法はこの端末のブラウザに保存する
+$("alertmode").onchange=()=>{S.alertMode=$("alertmode").value==="decel"?"decel":"dist";try{localStorage.setItem("alertMode",S.alertMode)}catch(e){}S.brakeLatch=-1;render()};
 $("demospeed").onchange=()=>{S.demoSpeed=Number($("demospeed").value)};
 $("apply").onclick=()=>{readSettings();buildRoute();resetState();applyGps(lastFix)};
 $("demostart").onclick=()=>{
@@ -1079,7 +1111,9 @@ $("gpsstart").onclick=()=>{
 $("gpsstop").onclick=()=>{if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;if(S.source==="gps"){S.source="demo";lastFix=null;resetState()}$("gpsdot").classList.remove("on");$("gpslabel").textContent="GPS停止";$("gpsreadout").textContent="GPS位置取得を停止しました";};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopDemo()});
 if("wakeLock"in navigator){let lock;const requestLock=async()=>{try{lock=await navigator.wakeLock.request("screen")}catch(e){}};document.addEventListener("visibilitychange",()=>{if(!document.hidden)requestLock()});requestLock()}
-populateRoutes();$("route").value="kyoto";applyRouteDefaults("kyoto");readSettings();buildRoute();render();
+populateRoutes();$("route").value="kyoto";applyRouteDefaults("kyoto");readSettings();
+try{const m=localStorage.getItem("alertMode");if(m==="decel"||m==="dist"){S.alertMode=m;$("alertmode").value=m}}catch(e){}
+buildRoute();render();
 </script>
 <script>
 // PWA：オフラインでも起動できるように、サービスワーカー(sw.js)を登録する
